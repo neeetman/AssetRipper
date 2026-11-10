@@ -21,6 +21,7 @@ public sealed class ViewPage : DefaultPage
 				new ImageTab(Asset, Path),
 				new ModelTab(Asset, Path),
 				new TextTab(Asset, Path),
+				new ShaderBytecodeTab(Asset, Path),
 				new FontTab(Asset, Path),
 				new VideoTab(Asset, Path),
 				new YamlTab(Asset, Path),

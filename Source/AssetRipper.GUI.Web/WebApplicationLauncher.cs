@@ -210,6 +210,9 @@ public static class WebApplicationLauncher
 		app.MapGet(AssetAPI.Urls.Text, AssetAPI.GetText)
 			.Produces<string>(contentType: "text/plain")
 			.WithAssetPathParameter();
+		app.MapGet(AssetAPI.Urls.ShaderBytecode, AssetAPI.GetShaderBytecode)
+			.Produces<byte[]>(contentType: "application/zip")
+			.WithAssetPathParameter();
 		app.MapGet(AssetAPI.Urls.Binary, AssetAPI.GetBinaryData)
 			.Produces<byte[]>(contentType: "application/octet-stream")
 			.WithAssetPathParameter();

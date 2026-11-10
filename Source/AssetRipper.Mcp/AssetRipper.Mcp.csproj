@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<IsAotCompatible>false</IsAotCompatible>
+		<OutputPath>..\0Bins\AssetRipper.Mcp\$(Configuration)\</OutputPath>
+		<IntermediateOutputPath>..\0Bins\obj\AssetRipper.Mcp\$(Configuration)\</IntermediateOutputPath>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\AssetRipper.GUI.Web\AssetRipper.GUI.Web.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="ModelContextProtocol" Version="2.2.0" />
+		<PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
+	</ItemGroup>
+</Project>

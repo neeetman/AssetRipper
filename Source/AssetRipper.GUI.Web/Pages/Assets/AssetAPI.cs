@@ -32,7 +32,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using SharpGLTF.Scenes;
 using System.Globalization;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace AssetRipper.GUI.Web.Pages.Assets;
 
@@ -50,6 +52,7 @@ internal static class AssetAPI
 		public const string Json = Base + "/Json";
 		public const string Yaml = Base + "/Yaml";
 		public const string Text = Base + "/Text";
+		public const string ShaderBytecode = Base + "/ShaderBytecode.zip";
 		public const string Binary = Base + "/Binary";
 	}
 	private const string Extension = "Extension";
@@ -410,6 +413,136 @@ internal static class AssetAPI
 		{
 			return Results.Text(ex.ToString()).ExecuteAsync(context);
 		}
+	}
+	#endregion
+
+	#region Shader bytecode
+	public static string GetShaderBytecodeUrl(AssetPath path) => $"{Urls.ShaderBytecode}?{GetPathQuery(path)}";
+
+	public static bool HasShaderBytecode(IUnityObjectBase asset)
+		=> asset is IShader shader && shader.Has_CompressedBlob() && shader.CompressedBlob is { Length: > 0 };
+
+	public static Task GetShaderBytecode(HttpContext context)
+	{
+		context.Response.DisableCaching();
+		if (!TryGetAssetFromQuery(context, out IUnityObjectBase? asset, out Task? failureTask))
+		{
+			return failureTask;
+		}
+		if (asset is not IShader shader)
+		{
+			return context.Response.NotFound("The requested asset is not a Shader.");
+		}
+
+		try
+		{
+			ShaderBytecodeResult result = ShaderBytecodeExtractor.Extract(shader);
+			if (result.Programs.Count == 0)
+			{
+				return context.Response.NotFound("No DXBC programs were found in this Shader.");
+			}
+			using MemoryStream stream = new();
+			using (ZipArchive archive = new(stream, ZipArchiveMode.Create, true))
+			{
+				var programs = result.Programs.Select((program, index) => new
+				{
+					file = $"platform{program.PlatformIndex}.part{program.PartIndex}.{index:D2}.{program.Stage}.dxbc",
+					program.PlatformIndex,
+					program.PlatformId,
+					program.PartIndex,
+					program.BlobOffset,
+					program.Stage,
+					size = program.Bytes.Length,
+					program.Sha256,
+				}).ToArray();
+				for (int i = 0; i < programs.Length; i++)
+				{
+					using Stream entry = archive.CreateEntry(programs[i].file, CompressionLevel.NoCompression).Open();
+					entry.Write(result.Programs[i].Bytes);
+				}
+				using Stream manifest = archive.CreateEntry("manifest.json").Open();
+				using Utf8JsonWriter writer = new(manifest, new JsonWriterOptions { Indented = true });
+				WriteShaderManifest(writer, result, programs.Select(program => program.file).ToArray());
+			}
+			return Results.Bytes(stream.ToArray(), "application/zip").ExecuteAsync(context);
+		}
+		catch (Exception ex) when (ex is NotSupportedException or InvalidDataException or OverflowException)
+		{
+			return Results.Text(ex.Message, statusCode: 422).ExecuteAsync(context);
+		}
+	}
+
+	private static void WriteShaderManifest(Utf8JsonWriter writer, ShaderBytecodeResult result, string[] fileNames)
+	{
+		writer.WriteStartObject();
+		writer.WriteString("shaderName", result.ShaderName);
+		writer.WriteString("note", "Compiled DXBC and serialized parameter bindings; not original Shader Graph source");
+		writer.WriteStartArray("programs");
+		for (int i = 0; i < result.Programs.Count; i++)
+		{
+			ShaderCompiledProgram program = result.Programs[i];
+			writer.WriteStartObject();
+			writer.WriteString("file", fileNames[i]);
+			writer.WriteNumber("platformIndex", program.PlatformIndex);
+			if (program.PlatformId is uint platformId)
+			{
+				writer.WriteNumber("platformId", platformId);
+			}
+			else
+			{
+				writer.WriteNull("platformId");
+			}
+			writer.WriteNumber("partIndex", program.PartIndex);
+			writer.WriteNumber("blobOffset", program.BlobOffset);
+			writer.WriteString("stage", program.Stage);
+			writer.WriteNumber("size", program.Bytes.Length);
+			writer.WriteString("sha256", program.Sha256);
+			writer.WriteEndObject();
+		}
+		writer.WriteEndArray();
+		writer.WriteStartArray("bindings");
+		foreach (ShaderStageBindings stage in result.Bindings)
+		{
+			writer.WriteStartObject();
+			writer.WriteNumber("subShaderIndex", stage.SubShaderIndex);
+			writer.WriteNumber("passIndex", stage.PassIndex);
+			writer.WriteString("stage", stage.Stage);
+			writer.WriteStartArray("constantBuffers");
+			foreach (ShaderConstantBufferBinding buffer in stage.ConstantBuffers)
+			{
+				writer.WriteStartObject();
+				writer.WriteNumber("slot", buffer.Slot);
+				writer.WriteString("name", buffer.Name);
+				writer.WriteNumber("size", buffer.Size);
+				writer.WriteStartArray("parameters");
+				foreach (ShaderParameterBinding parameter in buffer.Parameters)
+				{
+					writer.WriteStartObject();
+					writer.WriteString("name", parameter.Name);
+					writer.WriteString("kind", parameter.Kind);
+					writer.WriteNumber("byteOffset", parameter.ByteOffset);
+					writer.WriteNumber("dimension", parameter.Dimension);
+					writer.WriteEndObject();
+				}
+				writer.WriteEndArray();
+				writer.WriteEndObject();
+			}
+			writer.WriteEndArray();
+			writer.WriteStartArray("textures");
+			foreach (ShaderTextureBinding texture in stage.Textures)
+			{
+				writer.WriteStartObject();
+				writer.WriteNumber("slot", texture.Slot);
+				writer.WriteString("name", texture.Name);
+				writer.WriteNumber("dimension", texture.Dimension);
+				writer.WriteNumber("samplerSlot", texture.SamplerSlot);
+				writer.WriteEndObject();
+			}
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+		}
+		writer.WriteEndArray();
+		writer.WriteEndObject();
 	}
 	#endregion
 
