@@ -106,7 +106,15 @@ public class BaseManager : IAssemblyManager
 		AssemblyDefinition assembly = AssemblyDefinition.FromStream(stream, createRuntimeContext: false);
 		string name = Path.GetFileNameWithoutExtension(fileNameOrPath);
 		m_assemblies.Add(name, assembly);
-		m_assemblyStreams.Add(assembly, stream);
+		if (Obfuscation.BeebyteFakeCodeRemover.IsBeebyteObfuscated(assembly) && Obfuscation.BeebyteFakeCodeRemover.Process(assembly) > 0)
+		{
+			// The model no longer matches the file, so the original stream is not cached:
+			// GetStreamForAssembly rebuilds the image from the pruned model when it is needed.
+		}
+		else
+		{
+			m_assemblyStreams.Add(assembly, stream);
+		}
 		Add(assembly);
 		return assembly;
 	}
