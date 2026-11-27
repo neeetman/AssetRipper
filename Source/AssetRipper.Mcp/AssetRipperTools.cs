@@ -243,8 +243,19 @@ public static class AssetRipperTools
 	}
 
 	[McpServerTool(Name = "export_unity_project"), Description("Export the loaded game as a Unity project into a new or empty directory. Existing contents are never overwritten.")]
-	public static Task<string> ExportUnityProject([Description("Absolute destination directory path.")] string outputPath)
-		=> Export(outputPath, GameFileLoader.ExportUnityProject);
+	public static Task<string> ExportUnityProject([Description("Absolute destination directory path.")] string outputPath,
+		[Description("Non-reference assemblies to export as source. An empty list retains the configured export mode.")] string[]? decompileAssemblies = null)
+		=> Export(outputPath, async path =>
+		{
+			var settings = GameFileLoader.Settings;
+			var previous = settings.DecompileAssemblies;
+			try
+			{
+				settings.DecompileAssemblies = new HashSet<string>(decompileAssemblies ?? [], StringComparer.Ordinal);
+				await GameFileLoader.ExportUnityProject(path);
+			}
+			finally { settings.DecompileAssemblies = previous; }
+		});
 
 	[McpServerTool(Name = "export_primary_content"), Description("Export primary asset content into a new or empty directory. Existing contents are never overwritten.")]
 	public static Task<string> ExportPrimaryContent([Description("Absolute destination directory path.")] string outputPath)

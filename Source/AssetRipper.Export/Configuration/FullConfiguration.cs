@@ -8,6 +8,9 @@ namespace AssetRipper.Export.Configuration;
 
 public class FullConfiguration : CoreConfiguration
 {
+	// Per-export selection, outside the persisted settings store.
+	public IReadOnlySet<string> DecompileAssemblies { get; set; } = new HashSet<string>(StringComparer.Ordinal);
+
 	public ProcessingSettings ProcessingSettings
 	{
 		get => SingletonData.GetStoredValue<ProcessingSettings>(nameof(ProcessingSettings));
